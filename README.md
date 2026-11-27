@@ -34,7 +34,7 @@ The address of the server is in `src/wp81DxVidPlayerMain.h` (`SERVER_IP`, `SERVE
 
 ![Stopwatch test](stopwatch_test.jpg)
 
-wp81VidCam films a stopwatch on a PC screen, and wp81DxVidPlayer displays it on the Lumia 520 on the left: the PC shows 03:53.034, the phone 03:52.850, so the delay from the camera to the screen of the player is about **185 ms**.
+wp81VidCam films [fastWatch](https://github.com/fredericGette/fastWatch) on a PC screen, and wp81DxVidPlayer displays it on the Lumia 520 on the left: the PC shows 03:53.034, the phone 03:52.850, so the delay from the camera to the screen of the player is about **185 ms**.
 
 The player takes only a small part of it (status text of the photo): about 3 ms to decode, about 13 ms from the complete frame to the image, at most 16.7 ms until the next refresh of the screen. The rest is before the player: the exposure and the encoding in the camera phone (`cam 48  enc 17` ms in the status line of wp81vidcam), the Wi-Fi, and the refresh of the PC screen.
 

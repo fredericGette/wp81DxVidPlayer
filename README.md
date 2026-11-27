@@ -80,7 +80,7 @@ The log of the application is in `C:\Data\Users\DefApps\APPDATA\Local\Packages\6
 
 ## Building
 
-Requirements: LLVM, CMake ≥ 3.20, Ninja, the Windows Phone 8.1 SDK and the VS 2012 WPSDK CRT (see [How to build with VSCode, LLVM, CMake and Ninja](https://github.com/fredericGette/wp81documentation/tree/main/ConsoleApplicationBuilding/vscode#readme)), and Python 3 for the packaging.
+Requirements: LLVM, CMake ≥ 3.20, Ninja, the Windows Phone 8.1 SDK and the VS 2012 WPSDK CRT (see [DirectX application creation with vscode](https://github.com/fredericGette/wp81documentation/blob/main/DirectXApplicationBuilding/vscode/README.md)), and Python 3 for the packaging.
 
 ```
 cd wp81DxVidPlayer
@@ -90,4 +90,3 @@ cmake --build build
 
 Output: `build/wp81DxVidPlayer.exe` and `build/wp81DxVidPlayer_1.0.0.0_ARM.appx` (unsigned, like a Visual Studio Debug package, created by `tools/makeappx.py` and validated by `tools/checkappx.py` with the Windows APPX API). No shaders: the video processor and Direct2D do the drawing.
 
-The project comes from the LLVM port of the Visual Studio "DirectX 11 App (Windows Phone 8.1)" template (wp81LlvmDxTest): no C++/CX (WRL instead), no C++ exceptions (fatal errors are logged and end the process), the VS 2012 CRT of the Windows Phone SDK.

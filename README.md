@@ -34,9 +34,11 @@ The address of the server is in `src/wp81DxVidPlayerMain.h` (`SERVER_IP`, `SERVE
 
 ![Stopwatch test](stopwatch_test.jpg)
 
-wp81VidCam films a stopwatch on a PC screen, and wp81DxVidPlayer displays it on the Lumia 520 on the left: the PC shows 01:45.335, the phone 01:45.138, so the delay from the camera to the screen of the player is about **200 ms**.
+wp81VidCam films a stopwatch on a PC screen, and wp81DxVidPlayer displays it on the Lumia 520 on the left: the PC shows 03:53.034, the phone 03:52.850, so the delay from the camera to the screen of the player is about **185 ms**.
 
-The player takes only a small part of it (status text of the photo): about 2 ms to decode, about 11 ms from the complete frame to the image, at most 16.7 ms until the next refresh of the screen, plus one frame (33 ms) waiting for the start of the next frame, as ffplay. The rest is before the player: the exposure and the encoding in the camera phone, the Wi-Fi, and the refresh of the PC screen.
+The player takes only a small part of it (status text of the photo): about 3 ms to decode, about 13 ms from the complete frame to the image, at most 16.7 ms until the next refresh of the screen. The rest is before the player: the exposure and the encoding in the camera phone (`cam 48  enc 17` ms in the status line of wp81vidcam), the Wi-Fi, and the refresh of the PC screen.
+
+A frame is decoded as soon as it has arrived: wp81vidcam sends the access unit delimiter of the next frame right after each frame, so the player doesn't wait for the start of the next frame (1/30 s later) as ffplay does. A photo taken before this change showed about 200 ms. One photo varies by a few tens of ms, depending on when the frame was captured and on the refreshes of the two screens.
 
 ## How it works
 
@@ -49,7 +51,7 @@ The player takes only a small part of it (status text of the photo): about 2 ms 
 | `-framedrop` | one-frame mailbox between the decoder and the screen: a frame not yet displayed when the next one is decoded is dropped |
 
 - `src/Video/NetStream.cpp`: a thread connects (Winsock, `TCP_NODELAY`) and reads the stream. The client sends nothing, so wp81vidcam selects its raw H.264 stream (Annex-B) after 500 ms.
-- `src/Video/H264Parser.cpp` (from [wp81VidPlayer](https://github.com/fredericGette/wp81VidPlayer)): splits the stream into NAL units and frames (access units), and decodes the size of the picture from the SPS. Like the parser of ffplay, a frame is complete when the start of the next one (its access unit delimiter) arrives.
+- `src/Video/H264Parser.cpp` (from [wp81VidPlayer](https://github.com/fredericGette/wp81VidPlayer)): splits the stream into NAL units and frames (access units), and decodes the size of the picture from the SPS. A frame is complete when the start of the next one arrives: as soon as the header of a NAL unit starting a new access unit (delimiter, SPS, PPS, SEI) is received, without waiting for the end of that NAL unit. wp81vidcam sends the access unit delimiter of the next frame right after each frame, so a frame is decoded as soon as its last byte arrives (ffplay waits for the next frame, 1/30 s later). With an older wp81vidcam, which sends the delimiter with the next frame, the player still works, one frame later.
 - `src/Video/H264Decoder.cpp`: the **Microsoft H264 Video Decoder MFT** (`msmpeg2vdec.dll`), driven synchronously (`ProcessInput` / `ProcessOutput`) on the network thread. It's given a DXGI device manager (`MFCreateDXGIDeviceManager`, `MFT_MESSAGE_SET_D3D_MANAGER`) on the Direct3D 11 device of the application, so it decodes with DXVA (the video hardware of the Snapdragon), about 2–3 ms per 720p frame on a Lumia 520. The decoded frames stay in video memory.
 - `src/Content/VideoRenderer.cpp`: the D3D11 video processor (`ID3D11VideoContext::VideoProcessorBlt`, hardware) converts the decoded surface to a BGRA texture (BT.601 studio range → full range RGB), and Direct2D draws it on the screen, scaled and rotated 90° to the right (the screen is locked in portrait).
 - `src/wp81DxVidPlayerMain.cpp`: connects the parts, the statistics, the status text.

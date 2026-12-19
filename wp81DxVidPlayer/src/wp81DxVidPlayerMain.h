@@ -3,17 +3,19 @@
 #include "Common/DeviceResources.h"
 #include "Content/VideoRenderer.h"
 #include "Content/StatusTextRenderer.h"
+#include "Content/MenuRenderer.h"
+#include "Net/CameraList.h"
 #include "Video/H264Decoder.h"
 #include "Video/H264Parser.h"
 #include "Video/FrameMailbox.h"
 #include "Video/NetStream.h"
 
-// Plays the raw H.264 stream of wp81vidcam with the lowest latency, like
+// A menu lists the cameras (phones running wp81Agent); the one tapped is played until the Back key.
+// Plays the raw H.264 stream of the camera with the lowest latency, like
 // ffplay -fflags nobuffer -flags low_delay -probesize 32 -analyzeduration 0 -framedrop -vf setpts=0 -f h264 tcp://<server>:5000
 namespace wp81DxVidPlayer
 {
-	// Server streaming the video ("wp81vidcam -p 5000").
-	static const char* const SERVER_IP = "192.168.1.34";
+	// Port of the live stream of wp81Agent (its default CameraPort: the port isn't in the reports of the phones).
 	static const unsigned short SERVER_PORT = 5000;
 
 	class wp81DxVidPlayerMain : public DX::IDeviceNotify
@@ -25,18 +27,28 @@ namespace wp81DxVidPlayer
 		void Update();
 		bool Render();
 
-		// Connects to the server (start, Resuming) / disconnects (Suspending).
-		void StartStreaming();
-		void StopStreaming();
+		// Suspending closes the connections, Resuming goes on where the application was: menu or camera.
+		void Suspend();
+		void Resume();
 
-		// Shows or hides the status text (tap on the screen).
-		void ToggleStatus() { m_showStatus = !m_showStatus; }
+		// Touch, in DIPs
+		void PointerPressed(float y);
+		void PointerMoved(float y);
+		void PointerReleased(float y);
+		void PointerLost();
+
+		// Back key: from the video to the menu. Returns false in the menu (the system leaves the application).
+		bool GoBack();
 
 		// IDeviceNotify
 		virtual void OnDeviceLost();
 		virtual void OnDeviceRestored();
 
 	private:
+		void Play(const CameraInfo& camera);
+		void StartStreaming();
+		void StopStreaming();
+
 		// Network thread
 		void OnData(const uint8_t* data, size_t size);
 		void OnAccessUnit(H264AccessUnit& au);
@@ -48,6 +60,12 @@ namespace wp81DxVidPlayer
 
 		std::unique_ptr<VideoRenderer>		m_videoRenderer;
 		std::unique_ptr<StatusTextRenderer>	m_statusRenderer;
+		std::unique_ptr<MenuRenderer>		m_menuRenderer;
+
+		CameraList					m_cameras;		// its thread only runs while the menu is displayed
+		LONG						m_listVersion;
+		bool						m_playing;		// false: menu
+		CameraInfo					m_camera;		// the one played
 
 		H264Decoder					m_decoder;
 		bool						m_decoderReady;

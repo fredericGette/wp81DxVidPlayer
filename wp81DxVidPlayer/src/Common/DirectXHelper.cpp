@@ -48,7 +48,7 @@ namespace
 	}
 
 	// Windows.Storage.ApplicationData.Current.LocalFolder.Path
-	std::wstring LocalFolderPath()
+	std::wstring FindLocalFolderPath()
 	{
 		ComPtr<IApplicationDataStatics> statics;
 		ComPtr<IApplicationData> data;
@@ -61,6 +61,36 @@ namespace
 		}
 		return StorageFolderPath(folder.Get());
 	}
+}
+
+std::wstring DX::LocalFolderPath()
+{
+	return FindLocalFolderPath();
+}
+
+bool DX::ReadTextFile(const std::wstring& path, std::string& data)
+{
+	data.clear();
+	HANDLE file = CreateFile2(path.c_str(), GENERIC_READ, FILE_SHARE_READ, OPEN_EXISTING, nullptr);
+	if (file == INVALID_HANDLE_VALUE) return false;
+	char chunk[4096];
+	DWORD read = 0;
+	BOOL ok;
+	while ((ok = ReadFile(file, chunk, sizeof(chunk), &read, nullptr)) && read > 0) data.append(chunk, read);
+	CloseHandle(file);
+	return ok != FALSE;
+}
+
+bool DX::WriteBinaryFile(const std::wstring& path, const void* data, size_t size)
+{
+	// Written beside, then renamed: an interrupted write doesn't damage the previous file.
+	std::wstring part = path + L".part";
+	HANDLE file = CreateFile2(part.c_str(), GENERIC_WRITE, 0, CREATE_ALWAYS, nullptr);
+	if (file == INVALID_HANDLE_VALUE) return false;
+	DWORD written = 0;
+	BOOL ok = WriteFile(file, data, (DWORD)size, &written, nullptr) && written == size;
+	CloseHandle(file);
+	return ok && MoveFileExW(part.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING);
 }
 
 void DX::Log(const char* format, ...)
@@ -86,7 +116,7 @@ void DX::Log(const char* format, ...)
 	static std::wstring logPath;
 	if (logPath.empty())
 	{
-		std::wstring folder = LocalFolderPath();
+		std::wstring folder = DX::LocalFolderPath();
 		if (folder.empty())
 		{
 			return;

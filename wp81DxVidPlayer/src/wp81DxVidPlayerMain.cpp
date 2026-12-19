@@ -7,6 +7,9 @@ using namespace wp81DxVidPlayer;
 
 namespace
 {
+	// Name of the last camera played, highlighted in the menu
+	std::wstring LastCameraFile() { return DX::LocalFolderPath() + L"\\last.txt"; }
+
 	LONGLONG Qpc()
 	{
 		LARGE_INTEGER t;
@@ -20,7 +23,7 @@ namespace
 		{
 		case NetStream::Connecting:		return "connecting";
 		case NetStream::Connected:		return "connected";
-		case NetStream::WaitingRetry:	return "waiting for the server";
+		case NetStream::WaitingRetry:	return "waiting for the camera";
 		default:						return "stopped";
 		}
 	}
@@ -28,6 +31,8 @@ namespace
 
 wp81DxVidPlayerMain::wp81DxVidPlayerMain(const std::shared_ptr<DX::DeviceResources>& deviceResources) :
 	m_deviceResources(deviceResources),
+	m_listVersion(-1),
+	m_playing(false),
 	m_decoderReady(false),
 	m_waitKeyframe(true),
 	m_showStatus(true),
@@ -46,24 +51,98 @@ wp81DxVidPlayerMain::wp81DxVidPlayerMain(const std::shared_ptr<DX::DeviceResourc
 	m_videoRenderer = std::unique_ptr<VideoRenderer>(new VideoRenderer(m_deviceResources));
 	m_statusRenderer = std::unique_ptr<StatusTextRenderer>(new StatusTextRenderer(m_deviceResources));
 
+	m_menuRenderer = std::unique_ptr<MenuRenderer>(new MenuRenderer(m_deviceResources));
+	std::string last;
+	if (DX::ReadTextFile(LastCameraFile(), last)) m_menuRenderer->SetLast(last);
+
 	m_decoderReady = m_decoder.Initialize(m_deviceResources->GetD3DDevice());
 	if (!m_decoderReady)
 	{
 		m_lastError = std::string("Hardware decoder: ") + m_decoder.Error();
 	}
 	UpdateStatusText();
+	m_cameras.Start();
 }
 
 wp81DxVidPlayerMain::~wp81DxVidPlayerMain()
 {
-	StopStreaming();
+	Suspend();
 	m_deviceResources->RegisterDeviceNotify(nullptr);
+}
+
+void wp81DxVidPlayerMain::Suspend()
+{
+	m_cameras.Stop();
+	StopStreaming();
+}
+
+void wp81DxVidPlayerMain::Resume()
+{
+	if (m_playing) StartStreaming();
+	else m_cameras.Start();
+}
+
+void wp81DxVidPlayerMain::Play(const CameraInfo& camera)
+{
+	DX::Log("Play %s (%s)", camera.id.c_str(), camera.ip.c_str());
+	m_cameras.Stop();	// no other traffic during the video
+	m_camera = camera;
+	m_playing = true;
+	m_menuRenderer->SetLast(camera.id);
+	DX::WriteBinaryFile(LastCameraFile(), camera.id.data(), camera.id.size());
+
+	// Nothing of the previous camera: the network thread is stopped, and StopStreaming emptied the mailbox.
+	m_videoRenderer->Clear();
+	AcquireSRWLockExclusive(&m_statsLock);
+	ZeroMemory(&m_stats, sizeof(m_stats));
+	ReleaseSRWLockExclusive(&m_statsLock);
+	StartStreaming();
+	UpdateStatusText();
+}
+
+bool wp81DxVidPlayerMain::GoBack()
+{
+	if (!m_playing) return false;
+	DX::Log("Back to the menu");
+	StopStreaming();
+	m_playing = false;
+	m_videoRenderer->Clear();
+	m_cameras.Start();
+	return true;
+}
+
+void wp81DxVidPlayerMain::PointerPressed(float y)
+{
+	if (m_playing) m_showStatus = !m_showStatus;
+	else m_menuRenderer->PointerPressed(y);
+}
+
+void wp81DxVidPlayerMain::PointerMoved(float y)
+{
+	if (!m_playing) m_menuRenderer->PointerMoved(y);
+}
+
+void wp81DxVidPlayerMain::PointerReleased(float y)
+{
+	if (m_playing) return;
+	CameraInfo camera;
+	switch (m_menuRenderer->PointerReleased(y, camera))
+	{
+	case MenuRenderer::Play:	Play(camera); break;
+	case MenuRenderer::Refresh:	m_cameras.Refresh(); break;
+	default:					break;
+	}
+}
+
+void wp81DxVidPlayerMain::PointerLost()
+{
+	m_menuRenderer->PointerLost();
 }
 
 void wp81DxVidPlayerMain::StartStreaming()
 {
 	if (!m_decoderReady) return;	// the error stays on the screen
-	m_net.Start(SERVER_IP, SERVER_PORT,
+	m_net.Start(m_camera.ip.c_str(), SERVER_PORT,
 		[this](const uint8_t* data, size_t size) { OnData(data, size); },
 		[this](NetStream::State state) { OnState(state); });
 }
@@ -143,6 +222,17 @@ void wp81DxVidPlayerMain::CreateWindowSizeDependentResources()
 
 void wp81DxVidPlayerMain::Update()
 {
+	if (!m_playing)
+	{
+		LONG version = m_cameras.Version();
+		if (version != m_listVersion)
+		{
+			m_listVersion = version;
+			m_menuRenderer->SetList(m_cameras.Get());
+		}
+		return;
+	}
+
 	LONGLONG now = Qpc();
 	if (now - m_statsStart >= m_qpcFrequency)
 	{
@@ -182,10 +272,10 @@ void wp81DxVidPlayerMain::UpdateStatusText()
 	else
 	{
 		swprintf_s(line,
-			L"%S:%u %S | %ux%u | hardware decoder\n"
+			L"%S %S:%u %S\n%ux%u | hardware decoder\n"
 			L"in %.0f  decoded %.0f  shown %.0f  dropped %ld fps | %.0f kbit/s\n"
 			L"decode %.0f/%.0f ms | to screen %.0f/%.0f ms (avg/max)",
-			SERVER_IP, (unsigned)SERVER_PORT, StateName(m_net.GetState()),
+			m_camera.id.c_str(), m_camera.ip.c_str(), (unsigned)SERVER_PORT, StateName(m_net.GetState()),
 			m_videoRenderer->VideoWidth(), m_videoRenderer->VideoHeight(),
 			s.received / seconds, s.decoded / seconds, s.shown / seconds, droppedNow,
 			bytesNow * 8 / 1000.0 / seconds,
@@ -205,6 +295,13 @@ void wp81DxVidPlayerMain::UpdateStatusText()
 bool wp81DxVidPlayerMain::Render()
 {
 	m_deviceResources->Lock();
+
+	if (!m_playing)
+	{
+		m_menuRenderer->Render();
+		m_deviceResources->Unlock();
+		return true;
+	}
 
 	DecodedFrame frame;
 	if (m_mailbox.Take(frame))
@@ -227,7 +324,8 @@ bool wp81DxVidPlayerMain::Render()
 	}
 
 	m_videoRenderer->Render();
-	if (m_showStatus || !m_lastError.empty())
+	// Without any picture, it tells why.
+	if (m_showStatus || !m_lastError.empty() || !m_videoRenderer->HasFrame())
 	{
 		m_statusRenderer->Render();
 	}
@@ -241,6 +339,7 @@ void wp81DxVidPlayerMain::OnDeviceLost()
 	DX::Log("Device lost");
 	m_videoRenderer->ReleaseDeviceDependentResources();
 	m_statusRenderer->ReleaseDeviceDependentResources();
+	m_menuRenderer->ReleaseDeviceDependentResources();
 }
 
 void wp81DxVidPlayerMain::OnDeviceRestored()
@@ -248,5 +347,6 @@ void wp81DxVidPlayerMain::OnDeviceRestored()
 	// The decoder keeps the old device: not handled (rare on the phone).
 	m_videoRenderer->CreateDeviceDependentResources();
 	m_statusRenderer->CreateDeviceDependentResources();
+	m_menuRenderer->CreateDeviceDependentResources();
 	CreateWindowSizeDependentResources();
 }

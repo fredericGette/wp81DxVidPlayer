@@ -242,3 +242,6 @@ ModelManifest.xml
 
 # FAKE - F# Make
 .fake/
+
+# Key of the Google service account
+*key*.json

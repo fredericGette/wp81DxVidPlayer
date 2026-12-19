@@ -22,8 +22,12 @@ namespace wp81DxVidPlayer
 		// Draws the last converted frame (or a black screen).
 		void Render();
 
-		UINT VideoWidth() const { return m_outWidth; }
-		UINT VideoHeight() const { return m_outHeight; }
+		// Forgets the last frame (another camera): black screen until the next one.
+		void Clear() { m_hasFrame = false; }
+
+		bool HasFrame() const { return m_hasFrame; }
+		UINT VideoWidth() const { return m_hasFrame ? m_outWidth : 0; }
+		UINT VideoHeight() const { return m_hasFrame ? m_outHeight : 0; }
 
 	private:
 		bool Configure(const DecodedFrame& frame);

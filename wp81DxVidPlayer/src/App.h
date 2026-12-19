@@ -33,6 +33,10 @@ namespace wp81DxVidPlayer
 		HRESULT OnWindowClosed(ABI::Windows::UI::Core::ICoreWindow* sender, ABI::Windows::UI::Core::ICoreWindowEventArgs* args);
 		HRESULT OnWindowSizeChanged(ABI::Windows::UI::Core::ICoreWindow* sender, ABI::Windows::UI::Core::IWindowSizeChangedEventArgs* args);
 		HRESULT OnPointerPressed(ABI::Windows::UI::Core::ICoreWindow* sender, ABI::Windows::UI::Core::IPointerEventArgs* args);
+		HRESULT OnPointerMoved(ABI::Windows::UI::Core::ICoreWindow* sender, ABI::Windows::UI::Core::IPointerEventArgs* args);
+		HRESULT OnPointerReleased(ABI::Windows::UI::Core::ICoreWindow* sender, ABI::Windows::UI::Core::IPointerEventArgs* args);
+		HRESULT OnPointerCaptureLost(ABI::Windows::UI::Core::ICoreWindow* sender, ABI::Windows::UI::Core::IPointerEventArgs* args);
+		HRESULT OnBackPressed(IInspectable* sender, ABI::Windows::Phone::UI::Input::IBackPressedEventArgs* args);
 
 		// DisplayInformation event handlers.
 		HRESULT OnDisplayContentsInvalidated(ABI::Windows::Graphics::Display::IDisplayInformation* sender, IInspectable* args);

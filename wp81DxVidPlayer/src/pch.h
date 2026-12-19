@@ -15,6 +15,8 @@
 #include <windows.applicationmodel.core.h>
 #include <windows.applicationmodel.activation.h>
 #include <windows.ui.core.h>
+#include <windows.ui.input.h>
+#include <windows.phone.ui.input.h>
 #include <windows.graphics.display.h>
 #include <windows.storage.h>
 #include <windows.system.display.h>

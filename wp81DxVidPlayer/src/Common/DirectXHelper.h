@@ -24,6 +24,12 @@ namespace DX
 	// Reads a file of the package installation folder (synchronous replacement of ReadDataAsync).
 	std::vector<uint8_t> ReadData(const wchar_t* filename);
 
+	// Windows.Storage.ApplicationData.Current.LocalFolder.Path: the files of the application, kept by an update.
+	std::wstring LocalFolderPath();
+	// Return false on error (GetLastError).
+	bool ReadTextFile(const std::wstring& path, std::string& data);
+	bool WriteBinaryFile(const std::wstring& path, const void* data, size_t size);	// replaces the file
+
 	// Converts a length in device-independent pixels (DIPs) to a length in physical pixels.
 	inline float ConvertDipsToPixels(float dips, float dpi)
 	{

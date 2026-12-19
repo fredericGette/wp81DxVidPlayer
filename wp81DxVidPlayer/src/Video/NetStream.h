@@ -1,8 +1,8 @@
 #pragma once
 
 // TCP client thread: connects to the server, passes the received bytes to a callback, and reconnects
-// every 2 s when the connection fails or ends (wp81vidcam serves one client per run).
-// The client sends nothing, so wp81vidcam selects its raw H.264 stream (after 500 ms).
+// every 2 s when the connection fails or ends (the camera restarts, the Wi-Fi comes back).
+// The client sends nothing, so the camera selects its raw H.264 stream (after 500 ms).
 
 #include "../pch.h"
 
@@ -31,6 +31,8 @@ namespace wp81DxVidPlayer
 
 	private:
 		void Run();
+		// Connects and reads until the end of the connection, or Stop().
+		void Stream(UINT_PTR socket, std::vector<uint8_t>& buffer);
 		static DWORD WINAPI ThreadProc(void* context);
 		void SetState(State state);
 
@@ -42,8 +44,6 @@ namespace wp81DxVidPlayer
 		volatile bool	m_stop;
 		volatile State	m_state;
 		volatile LONGLONG m_bytes;
-		SRWLOCK			m_lock;		// protects m_socket against Stop()
-		UINT_PTR		m_socket;	// SOCKET
 		HANDLE			m_wake;		// interrupts the wait between two connection attempts
 		bool			m_wsaStarted;
 	};

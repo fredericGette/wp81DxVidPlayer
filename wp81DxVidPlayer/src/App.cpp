@@ -11,6 +11,7 @@ using namespace ABI::Windows::ApplicationModel::Activation;
 using namespace ABI::Windows::UI::Core;
 using namespace ABI::Windows::Foundation;
 using namespace ABI::Windows::Graphics::Display;
+using namespace ABI::Windows::Phone::UI::Input;
 
 // Hidden by the phone partition of the SDK headers (exported by kernelbase / mincore.lib).
 extern "C" __declspec(dllimport) PVOID WINAPI AddVectoredExceptionHandler(ULONG First, LONG (CALLBACK* Handler)(EXCEPTION_POINTERS*));
@@ -141,6 +142,27 @@ IFACEMETHODIMP App::SetWindow(ICoreWindow* window)
 			this, &App::OnPointerPressed).Get(),
 		&token));
 
+	DX::ThrowIfFailed(window->add_PointerMoved(
+		Callback<__FITypedEventHandler_2_Windows__CUI__CCore__CCoreWindow_Windows__CUI__CCore__CPointerEventArgs>(
+			this, &App::OnPointerMoved).Get(),
+		&token));
+
+	DX::ThrowIfFailed(window->add_PointerReleased(
+		Callback<__FITypedEventHandler_2_Windows__CUI__CCore__CCoreWindow_Windows__CUI__CCore__CPointerEventArgs>(
+			this, &App::OnPointerReleased).Get(),
+		&token));
+
+	DX::ThrowIfFailed(window->add_PointerCaptureLost(
+		Callback<__FITypedEventHandler_2_Windows__CUI__CCore__CCoreWindow_Windows__CUI__CCore__CPointerEventArgs>(
+			this, &App::OnPointerCaptureLost).Get(),
+		&token));
+
+	ComPtr<IHardwareButtonsStatics> hardwareButtons;
+	DX::ThrowIfFailed(GetActivationFactory(HStringReference(RuntimeClass_Windows_Phone_UI_Input_HardwareButtons).Get(), &hardwareButtons));
+	DX::ThrowIfFailed(hardwareButtons->add_BackPressed(
+		Callback<__FIEventHandler_1_Windows__CPhone__CUI__CInput__CBackPressedEventArgs>(this, &App::OnBackPressed).Get(),
+		&token));
+
 	// The screen stays in portrait: VideoRenderer rotates the landscape video 90 degrees to the right itself.
 	DX::ThrowIfFailed(displayInformationStatics->put_AutoRotationPreferences(DisplayOrientations_Portrait));
 
@@ -169,7 +191,6 @@ IFACEMETHODIMP App::Load(HSTRING /*entryPoint*/)
 	if (m_main == nullptr)
 	{
 		m_main = std::unique_ptr<wp81DxVidPlayerMain>(new wp81DxVidPlayerMain(m_deviceResources));
-		m_main->StartStreaming();
 	}
 	return S_OK;
 }
@@ -225,8 +246,7 @@ HRESULT App::OnSuspending(IInspectable* /*sender*/, ISuspendingEventArgs* /*args
 
 	// The template requests a deferral and trims asynchronously. Trim() is quick,
 	// so it is simply done synchronously here; no deferral is needed.
-	// Close the connection (wp81vidcam then stops: restart it before coming back).
-	if (m_main) m_main->StopStreaming();
+	if (m_main) m_main->Suspend();
 	m_deviceResources->Trim();
 	return S_OK;
 }
@@ -239,7 +259,7 @@ HRESULT App::OnResuming(IInspectable* /*sender*/, IInspectable* /*args*/)
 	// and state are persisted when resuming from suspend. Note that this event
 	// does not occur if the app was previously terminated.
 
-	if (m_main) m_main->StartStreaming();
+	if (m_main) m_main->Resume();
 	return S_OK;
 }
 
@@ -268,9 +288,44 @@ HRESULT App::OnWindowSizeChanged(ICoreWindow* /*sender*/, IWindowSizeChangedEven
 	return S_OK;
 }
 
-HRESULT App::OnPointerPressed(ICoreWindow* /*sender*/, IPointerEventArgs* /*args*/)
+// The screen is always in portrait: the position (DIPs) is the one of the drawing.
+static float PointerY(IPointerEventArgs* args)
 {
-	if (m_main) m_main->ToggleStatus();
+	ComPtr<ABI::Windows::UI::Input::IPointerPoint> point;
+	ABI::Windows::Foundation::Point position = {};
+	DX::ThrowIfFailed(args->get_CurrentPoint(&point));
+	DX::ThrowIfFailed(point->get_Position(&position));
+	return position.Y;
+}
+
+HRESULT App::OnPointerPressed(ICoreWindow* /*sender*/, IPointerEventArgs* args)
+{
+	if (m_main) m_main->PointerPressed(PointerY(args));
+	return S_OK;
+}
+
+HRESULT App::OnPointerMoved(ICoreWindow* /*sender*/, IPointerEventArgs* args)
+{
+	if (m_main) m_main->PointerMoved(PointerY(args));
+	return S_OK;
+}
+
+HRESULT App::OnPointerReleased(ICoreWindow* /*sender*/, IPointerEventArgs* args)
+{
+	if (m_main) m_main->PointerReleased(PointerY(args));
+	return S_OK;
+}
+
+HRESULT App::OnPointerCaptureLost(ICoreWindow* /*sender*/, IPointerEventArgs* /*args*/)
+{
+	if (m_main) m_main->PointerLost();
+	return S_OK;
+}
+
+HRESULT App::OnBackPressed(IInspectable* /*sender*/, IBackPressedEventArgs* args)
+{
+	// Not handled in the menu: the system leaves the application.
+	if (m_main && m_main->GoBack()) return args->put_Handled(TRUE);
 	return S_OK;
 }
 

@@ -1,6 +1,6 @@
 # wp81DxVidPlayer
 
-Windows Phone 8.1 DirectX application playing, with the lowest latency, the raw H.264 video stream of another Lumia running [wp81VidCam](https://github.com/fredericGette/wp81VidCam). The video is decoded by the hardware of the phone.
+Windows Phone 8.1 DirectX application playing, with the lowest latency, the live raw H.264 video stream of another Lumia used as a camera by wp81Agent (its stream comes from [wp81VidCam](https://github.com/fredericGette/wp81VidCam)). A menu lists the cameras, with their last thumbnail. The video is decoded by the hardware of the phone.
 
 It behaves like:
 ```
@@ -11,24 +11,34 @@ Built with **LLVM (clang-cl + lld-link), CMake and Ninja**, without Visual Studi
 
 ## Usage
 
-On the phone filming (192.168.1.34):
-```
-wp81vidcam.exe -p 5000
-```
-Start wp81DxVidPlayer on the other phone. It connects to `192.168.1.34:5000` when it starts, and tries again every 2 s until the server answers. Both phones must be on the same network (Wi-Fi).
+The application always starts on the menu: the cameras of the `ederic_camera` page, i.e. the phones having thumbnails in the bucket.
+
+- Each row shows the last thumbnail sent by the camera and its time, the name, the state, the age of the last report of the phone, and its address. A camera sends a thumbnail every quarter of an hour while it records. The last camera played has a blue mark.
+- Grey name: the camera command isn't active on that phone, so nothing should answer. It can be tapped anyway.
+- The list is updated every minute while the menu is displayed, or with *Refresh*. The last list and its thumbnails are saved on the phone: they are displayed at once, and stay usable without internet. The phones must be on the same network (Wi-Fi).
+- The menu never connects to a camera, because **playing a camera interrupts its recording** until the end of the video.
+- Tap a camera to play it (`<address>:5000`, tried again every 2 s until it answers). Back key: return to the menu; in the menu, leave the application. After a suspension the application goes on where it was.
+
+During the video:
 
 - The screen stays in portrait and the video is rotated 90° to the right, so a landscape video (1280x720) fills the height of the portrait screen (480x800), with black bars if the aspect ratios differ. The screen stays on.
-- Tap the screen to show or hide the status text:
+- Tap the screen to show or hide the status text (always displayed while there is no picture):
   ```
-  192.168.1.34:5000 connected | 1280x720 | hardware decoder
+  lumia-34 192.168.1.34:5000 connected
+  1280x720 | hardware decoder
   in 30  decoded 30  shown 30  dropped 0 fps | 2900 kbit/s
   decode 2/6 ms | to screen 10/25 ms (avg/max)
   ```
   - `in`: frames received, `decoded`: frames out of the decoder, `shown`: frames displayed, `dropped`: frames decoded but replaced by a newer one before the next screen refresh.
   - `decode`: from the reception of the complete frame to its output by the decoder. `to screen`: from the reception of the complete frame to its conversion into the image displayed at the next refresh (≤ 16.7 ms later).
-- wp81vidcam serves one client per run: when the connection ends (the app is suspended, or wp81vidcam stops), restart wp81vidcam. The player reconnects by itself, and closes the connection when it's suspended.
 
-The address of the server is in `src/wp81DxVidPlayerMain.h` (`SERVER_IP`, `SERVER_PORT`).
+### Access key
+
+The list is private. The application reads it with the key of a Google service account having only `roles/storage.objectViewer` on the bucket (`wp81dxvidplayer@gettefr.iam.gserviceaccount.com`), never with the key of wp81Agent, which can write. Copy the JSON key to the phone once the application has been started, as `key.json` in its LocalState folder; it is found at the next update of the list:
+```
+scp wp81dxvidplayer-key.json user@<phone>:C:/Data/Users/DefApps/APPDATA/Local/Packages/6319cec3-4dbe-4fae-b202-dbe11d0ad75f_fkkem3zpb3x42/LocalState/key.json
+```
+Never put it in the package or in git. An update of the application keeps it, an uninstallation deletes it. If the phone is lost, delete the key in the Google Cloud console.
 
 ## Latency
 
@@ -50,11 +60,13 @@ A frame is decoded as soon as it has arrived: wp81vidcam sends the access unit d
 | `-vf setpts=0` | no timestamps, no pacing: the newest decoded frame is displayed at the next screen refresh |
 | `-framedrop` | one-frame mailbox between the decoder and the screen: a frame not yet displayed when the next one is decoded is dropped |
 
-- `src/Video/NetStream.cpp`: a thread connects (Winsock, `TCP_NODELAY`) and reads the stream. The client sends nothing, so wp81vidcam selects its raw H.264 stream (Annex-B) after 500 ms.
+- `src/Net/CameraList.cpp`: a thread reads the list with the JSON API of Google Cloud Storage: the folders of `cameras/`, the last name of each `thumbs/` folder, `devices/<id>.json` (address, command, status), and the thumbnails that changed. `src/Net/GoogleToken.cpp` gets the access token (JWT signed by the WinRT cryptography, dated with the clock of the server), `src/Net/Http.cpp` sends the requests (`IXMLHTTPRequest2`).
+- `src/Content/MenuRenderer.cpp`: the menu (Direct2D; the thumbnails are decoded and scaled by WIC).
+- `src/Video/NetStream.cpp`: a thread connects (Winsock, `TCP_NODELAY`) and reads the stream. Only that thread uses the socket. The client sends nothing, so the camera selects its raw H.264 stream (Annex-B) after 500 ms.
 - `src/Video/H264Parser.cpp` (from [wp81VidPlayer](https://github.com/fredericGette/wp81VidPlayer)): splits the stream into NAL units and frames (access units), and decodes the size of the picture from the SPS. A frame is complete when the start of the next one arrives: as soon as the header of a NAL unit starting a new access unit (delimiter, SPS, PPS, SEI) is received, without waiting for the end of that NAL unit. wp81vidcam sends the access unit delimiter of the next frame right after each frame, so a frame is decoded as soon as its last byte arrives (ffplay waits for the next frame, 1/30 s later). With an older wp81vidcam, which sends the delimiter with the next frame, the player still works, one frame later.
 - `src/Video/H264Decoder.cpp`: the **Microsoft H264 Video Decoder MFT** (`msmpeg2vdec.dll`), driven synchronously (`ProcessInput` / `ProcessOutput`) on the network thread. It's given a DXGI device manager (`MFCreateDXGIDeviceManager`, `MFT_MESSAGE_SET_D3D_MANAGER`) on the Direct3D 11 device of the application, so it decodes with DXVA (the video hardware of the Snapdragon), about 2–3 ms per 720p frame on a Lumia 520. The decoded frames stay in video memory.
 - `src/Content/VideoRenderer.cpp`: the D3D11 video processor (`ID3D11VideoContext::VideoProcessorBlt`, hardware) converts the decoded surface to a BGRA texture (BT.601 studio range → full range RGB), and Direct2D draws it on the screen, scaled and rotated 90° to the right (the screen is locked in portrait).
-- `src/wp81DxVidPlayerMain.cpp`: connects the parts, the statistics, the status text.
+- `src/wp81DxVidPlayerMain.cpp`: menu or video, connects the parts, the statistics, the status text.
 
 ### Notes (tested on a Lumia 520)
 
@@ -63,16 +75,19 @@ A frame is decoded as soon as it has arrived: wp81vidcam sends the access unit d
 - With a D3D manager the decoder only offers the `420O` output type (`DXGI_FORMAT_420_OPAQUE`, texture array of 6 surfaces, `D3D11_BIND_DECODER`): an opaque layout, readable only by the video processor. The output type is negotiated twice: when the input type is set (with the size from the SPS), then on `MF_E_TRANSFORM_STREAM_CHANGE` at the first frame.
 - The device is created with `D3D11_CREATE_DEVICE_VIDEO_SUPPORT` and is multithread protected (`ID3D10Multithread`): the decoder uses it from the network thread and from its own threads. Holding the device lock while calling the decoder deadlocks it in `SetOutputType` after the stream change, so only the rendering takes the lock.
 - Setting the rotation preference (`DisplayInformation.AutoRotationPreferences`) raises `SizeChanged` synchronously: the window must be given to `DeviceResources` before.
+- Closing a socket from another thread during its `recv` raises an invalid handle exception (0xC0000008), which ends the application.
+- `ID2D1Bitmap::GetSize` (a structure returned by a COM method) gives wrong values with clang: the size is kept apart.
+- `msxml6.lib` can't be linked by lld (objects compiled with /GL): the CLSID is declared in `Http.cpp`.
 - A few seconds of the stream sometimes arrive at a lower rate and in bursts: that's before the player (the network or Wi-Fi power saving), as described in wp81vidplayer, which sends a UDP datagram every 20 ms to keep the Wi-Fi of the phone awake.
 
 ## Deployment
 
 The phone must be developer unlocked. With an SSH server on the phone ([wp81Sshd](https://github.com/fredericGette/wp81Sshd)) and `TH.exe` (copied by [CMD.Injector](https://github.com/fadilfadz01/CMD.Injector_WP8)):
 ```
-scp build/wp81DxVidPlayer_1.0.0.0_ARM.appx user@<phone>:C:/Data/Users/Public/wp81DxVidPlayer.appx
+scp build/wp81DxVidPlayer_1.1.0.0_ARM.appx user@<phone>:C:/Data/Users/Public/wp81DxVidPlayer.appx
 ssh user@<phone> "TH.exe C:\Data\Users\Public\wp81DxVidPlayer.appx -di"
 ```
-To install the same version again, uninstall it first: `TH.exe {6319cec3-4dbe-4fae-b202-dbe11d0ad75f} -u`.
+To update, increase the version in `package/AppxManifest.xml` and close the application. To install the same version again, uninstall it first (this deletes the key and the saved list): `TH.exe {6319cec3-4dbe-4fae-b202-dbe11d0ad75f} -u`.
 
 Start it from the app list ("wp81DxVidPlayer"), or remotely with [wp81LaunchApp](https://github.com/fredericGette/wp81LaunchApp): `wp81LaunchApp.exe 6319cec3-4dbe-4fae-b202-dbe11d0ad75f_fkkem3zpb3x42!App` (and `/close` to close it).
 
@@ -88,5 +103,5 @@ cmake --preset arm32-windows
 cmake --build build
 ```
 
-Output: `build/wp81DxVidPlayer.exe` and `build/wp81DxVidPlayer_1.0.0.0_ARM.appx` (unsigned, like a Visual Studio Debug package, created by `tools/makeappx.py` and validated by `tools/checkappx.py` with the Windows APPX API). No shaders: the video processor and Direct2D do the drawing.
+Output: `build/wp81DxVidPlayer.exe` and `build/wp81DxVidPlayer_1.1.0.0_ARM.appx` (unsigned, like a Visual Studio Debug package, created by `tools/makeappx.py` and validated by `tools/checkappx.py` with the Windows APPX API). No shaders: the video processor and Direct2D do the drawing.
 

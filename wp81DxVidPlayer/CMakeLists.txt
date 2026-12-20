@@ -84,12 +84,12 @@ target_link_libraries(${APP_NAME} PRIVATE
 )
 
 # ---------------------------------------------------------------------------
-# Package: build/<APP_NAME>_1.1.0.0_ARM.appx (unsigned, like a Visual Studio Debug package)
+# Package: build/<APP_NAME>_1.1.1.0_ARM.appx (unsigned, like a Visual Studio Debug package)
 # ---------------------------------------------------------------------------
 
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
 
-set(APPX_FILE "${CMAKE_CURRENT_BINARY_DIR}/${APP_NAME}_1.1.0.0_ARM.appx")
+set(APPX_FILE "${CMAKE_CURRENT_BINARY_DIR}/${APP_NAME}_1.1.1.0_ARM.appx")
 set(APPX_MANIFEST "${CMAKE_CURRENT_SOURCE_DIR}/package/AppxManifest.xml")
 file(GLOB APPX_ASSETS CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/package/Assets/*")
 
@@ -105,6 +105,6 @@ add_custom_command(OUTPUT "${APPX_FILE}"
     # Validate the package with the Windows APPX API (ZIP layout, blockmap hashes, manifest schema).
     COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tools/checkappx.py" "${APPX_FILE}"
     DEPENDS ${APP_NAME} "${APPX_MANIFEST}" ${APPX_ASSETS} "${CMAKE_CURRENT_SOURCE_DIR}/tools/makeappx.py"
-    COMMENT "Packaging ${APP_NAME}_1.1.0.0_ARM.appx"
+    COMMENT "Packaging ${APP_NAME}_1.1.1.0_ARM.appx"
     VERBATIM)
 add_custom_target(appx ALL DEPENDS "${APPX_FILE}")

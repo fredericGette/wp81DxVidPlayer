@@ -11,8 +11,9 @@ using namespace wp81DxVidPlayer;
 
 namespace
 {
-	const char* const API = "https://storage.googleapis.com/storage/v1/b/gettefr.firebasestorage.app/o";
+	const char* const API = "https://storage.googleapis.com/storage/v1/b/";	// + "<bucket>/o"
 	const wchar_t* const KEY_FILE = L"\\key.json";
+	const wchar_t* const BUCKET_FILE = L"\\bucket.txt";
 	const wchar_t* const LIST_FILE = L"\\cameras.json";
 	const DWORD REFRESH_MS = 60 * 1000;
 	const DWORD RETRY_MS = 15 * 1000;
@@ -45,6 +46,20 @@ namespace
 			if (!((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-' || c == '_')) return false;
 		}
 		return true;
+	}
+
+	// The bucket name in the text of bucket.txt, without the spaces and line ends around it. "" if it isn't a valid name.
+	std::string BucketName(const std::string& text)
+	{
+		const char* const SPACES = " \t\r\n";
+		size_t first = text.find_first_not_of(SPACES);
+		if (first == std::string::npos) return "";
+		std::string s = text.substr(first, text.find_last_not_of(SPACES) - first + 1);
+		for (char c : s)
+		{
+			if (!((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-' || c == '_' || c == '.')) return "";
+		}
+		return s;
 	}
 
 	bool IsStem(const std::string& s)
@@ -179,7 +194,7 @@ DWORD CameraList::Request(const std::string& path, std::vector<uint8_t>& body, s
 		if (!m_token.Get(m_stopEvent, token, error)) return 0;
 		HttpRequest request;
 		request.method = L"GET";
-		std::string url = API + path;
+		std::string url = API + m_bucket + "/o" + path;
 		request.url = std::wstring(url.begin(), url.end());
 		request.authorization = L"Bearer " + token;
 		if (!HttpSend(request, m_stopEvent, response))
@@ -238,11 +253,21 @@ bool CameraList::LastThumb(const CameraInfo* known, const std::string& id, std::
 // Publishes each camera as soon as it is read. On error, what is known of the others stays.
 bool CameraList::Update(std::wstring& error)
 {
-	// The key is copied to the phone apart from the application: looked for each time.
+	// The key and the bucket name are copied to the phone apart from the application: looked for each time.
 	if (!m_token.HasKey() && !m_token.LoadKey(m_folder + KEY_FILE))
 	{
 		error = L"No access key on this phone (key.json)";
 		return false;
+	}
+	if (m_bucket.empty())
+	{
+		std::string text;
+		if (DX::ReadTextFile(m_folder + BUCKET_FILE, text)) m_bucket = BucketName(text);
+		if (m_bucket.empty())
+		{
+			error = L"No bucket name on this phone (bucket.txt)";
+			return false;
+		}
 	}
 
 	std::vector<uint8_t> body;
@@ -286,7 +311,7 @@ bool CameraList::Update(std::wstring& error)
 		if (!LastThumb(known, id, stem, error)) return false;
 		if (stem.empty())
 		{
-			// Has never recorded, or all its files are too old: not on the page either
+			// Has never recorded, or all its files are too old: not in the list
 			if (it != cameras.end()) cameras.erase(it);
 			continue;
 		}

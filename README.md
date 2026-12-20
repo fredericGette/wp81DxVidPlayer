@@ -1,6 +1,6 @@
 # wp81DxVidPlayer
 
-Windows Phone 8.1 DirectX application playing, with the lowest latency, the live raw H.264 video stream of another Lumia used as a camera by wp81Agent (its stream comes from [wp81VidCam](https://github.com/fredericGette/wp81VidCam)). A menu lists the cameras, with their last thumbnail. The video is decoded by the hardware of the phone.
+Windows Phone 8.1 DirectX application playing, with the lowest latency, the live raw H.264 video stream of another Lumia used as a camera by [wp81Agent](https://github.com/fredericGette/wp81Agent) (its stream comes from [wp81VidCam](https://github.com/fredericGette/wp81VidCam)). A menu lists the phones running the camera agent, with their last thumbnail: tap one to play its video. The video is decoded by the hardware of the phone.
 
 It behaves like:
 ```
@@ -11,7 +11,11 @@ Built with **LLVM (clang-cl + lld-link), CMake and Ninja**, without Visual Studi
 
 ## Usage
 
-The application always starts on the menu: the cameras of the `ederic_camera` page, i.e. the phones having thumbnails in the bucket.
+### Menu
+
+![Menu listing the phones running the camera agent](menu.png)
+
+The application always starts on this menu. It lists the phones running the `camera` command of [wp81Agent](https://github.com/fredericGette/wp81Agent), read from the Google Cloud Storage bucket where the agents send their reports and thumbnails. A phone stays in the list as long as it has thumbnails in the bucket, even if its camera is stopped.
 
 - Each row shows the last thumbnail sent by the camera and its time, the name, the state, the age of the last report of the phone, and its address. A camera sends a thumbnail every quarter of an hour while it records. The last camera played has a blue mark.
 - Grey name: the camera command isn't active on that phone, so nothing should answer. It can be tapped anyway.
@@ -19,7 +23,7 @@ The application always starts on the menu: the cameras of the `ederic_camera` pa
 - The menu never connects to a camera, because **playing a camera interrupts its recording** until the end of the video.
 - Tap a camera to play it (`<address>:5000`, tried again every 2 s until it answers). Back key: return to the menu; in the menu, leave the application. After a suspension the application goes on where it was.
 
-During the video:
+### Video
 
 - The screen stays in portrait and the video is rotated 90° to the right, so a landscape video (1280x720) fills the height of the portrait screen (480x800), with black bars if the aspect ratios differ. The screen stays on.
 - Tap the screen to show or hide the status text (always displayed while there is no picture):
@@ -32,13 +36,14 @@ During the video:
   - `in`: frames received, `decoded`: frames out of the decoder, `shown`: frames displayed, `dropped`: frames decoded but replaced by a newer one before the next screen refresh.
   - `decode`: from the reception of the complete frame to its output by the decoder. `to screen`: from the reception of the complete frame to its conversion into the image displayed at the next refresh (≤ 16.7 ms later).
 
-### Access key
+### Access key and bucket
 
-The list is private. The application reads it with the key of a Google service account having only `roles/storage.objectViewer` on the bucket (`wp81dxvidplayer@gettefr.iam.gserviceaccount.com`), never with the key of wp81Agent, which can write. Copy the JSON key to the phone once the application has been started, as `key.json` in its LocalState folder; it is found at the next update of the list:
+The list is private. The application reads it with the key of a Google service account having only `roles/storage.objectViewer` on the bucket, never with the key of wp81Agent, which can write. Copy the JSON key to the phone once the application has been started, as `key.json` in its LocalState folder; it is found at the next update of the list. The name of the bucket goes in `bucket.txt`, in the same folder:
 ```
 scp wp81dxvidplayer-key.json user@<phone>:C:/Data/Users/DefApps/APPDATA/Local/Packages/6319cec3-4dbe-4fae-b202-dbe11d0ad75f_fkkem3zpb3x42/LocalState/key.json
+ssh user@<phone> "echo <bucket>> C:\Data\Users\DefApps\APPDATA\Local\Packages\6319cec3-4dbe-4fae-b202-dbe11d0ad75f_fkkem3zpb3x42\LocalState\bucket.txt"
 ```
-Never put it in the package or in git. An update of the application keeps it, an uninstallation deletes it. If the phone is lost, delete the key in the Google Cloud console.
+Never put the key in the package or in git. An update of the application keeps both files, an uninstallation deletes them. If the phone is lost, delete the key in the Google Cloud console.
 
 ## Latency
 
@@ -84,10 +89,10 @@ A frame is decoded as soon as it has arrived: wp81vidcam sends the access unit d
 
 The phone must be developer unlocked. With an SSH server on the phone ([wp81Sshd](https://github.com/fredericGette/wp81Sshd)) and `TH.exe` (copied by [CMD.Injector](https://github.com/fadilfadz01/CMD.Injector_WP8)):
 ```
-scp build/wp81DxVidPlayer_1.1.0.0_ARM.appx user@<phone>:C:/Data/Users/Public/wp81DxVidPlayer.appx
+scp build/wp81DxVidPlayer_1.1.1.0_ARM.appx user@<phone>:C:/Data/Users/Public/wp81DxVidPlayer.appx
 ssh user@<phone> "TH.exe C:\Data\Users\Public\wp81DxVidPlayer.appx -di"
 ```
-To update, increase the version in `package/AppxManifest.xml` and close the application. To install the same version again, uninstall it first (this deletes the key and the saved list): `TH.exe {6319cec3-4dbe-4fae-b202-dbe11d0ad75f} -u`.
+To update, increase the version in `package/AppxManifest.xml` and close the application. To install the same version again, uninstall it first (this deletes the key, the bucket name and the saved list): `TH.exe {6319cec3-4dbe-4fae-b202-dbe11d0ad75f} -u`.
 
 Start it from the app list ("wp81DxVidPlayer"), or remotely with [wp81LaunchApp](https://github.com/fredericGette/wp81LaunchApp): `wp81LaunchApp.exe 6319cec3-4dbe-4fae-b202-dbe11d0ad75f_fkkem3zpb3x42!App` (and `/close` to close it).
 
@@ -103,5 +108,5 @@ cmake --preset arm32-windows
 cmake --build build
 ```
 
-Output: `build/wp81DxVidPlayer.exe` and `build/wp81DxVidPlayer_1.1.0.0_ARM.appx` (unsigned, like a Visual Studio Debug package, created by `tools/makeappx.py` and validated by `tools/checkappx.py` with the Windows APPX API). No shaders: the video processor and Direct2D do the drawing.
+Output: `build/wp81DxVidPlayer.exe` and `build/wp81DxVidPlayer_1.1.1.0_ARM.appx` (unsigned, like a Visual Studio Debug package, created by `tools/makeappx.py` and validated by `tools/checkappx.py` with the Windows APPX API). No shaders: the video processor and Direct2D do the drawing.
 

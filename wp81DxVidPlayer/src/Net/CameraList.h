@@ -1,6 +1,6 @@
 #pragma once
 
-// The cameras of the ederic_camera page: the phones having thumbnails in cameras/<id>/thumbs/ in the bucket, with the address and the
+// The cameras: the phones having thumbnails in cameras/<id>/thumbs/ in the bucket, with the address and the
 // state of their last report (devices/<id>.json) and their last thumbnail. Read by a thread every minute, and saved in LocalState:
 // the last known list is there at once, also without internet.
 // Never connects to a camera: a connection to its port interrupts its recording.
@@ -60,6 +60,7 @@ namespace wp81DxVidPlayer
 
 		std::wstring		m_folder;
 		GoogleToken			m_token;
+		std::string			m_bucket;		// thread; "" until bucket.txt is read
 		HANDLE				m_thread;
 		HANDLE				m_stopEvent;
 		HANDLE				m_refreshEvent;
